@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Search Location</title>
+    <meta charset="utf-8">
+    <style>
+      /* Make map visible */
+      #map {
+        height: 90vh;
+        width: 100%;
+      }
+      #controls {
+        margin: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Input box + button -->
+    <div id="controls">
+      <input id="address" type="text" placeholder="Enter a location">
+      <button onclick="codeAddress()">Set this Location</button>
+    </div>
+
+    <!-- Map -->
+    <div id="map"></div>
+
+    <script>
+      let map;
+      let geocoder;
+
+      // Step 3: Initialize map
+      function initMap() {
+        map = new google.maps.Map(document.getElementById("map"), {
+          zoom: 5,
+          center: { lat: 20.5937, lng: 78.9629 } // India center
+        });
+        geocoder = new google.maps.Geocoder();
+      }
+
+      // Step 4: Search for address
+      function codeAddress() {
+        const address = document.getElementById("address").value;
+        geocoder.geocode({ address: address }, (results, status) => {
+          if (status === "OK") {
+            map.setCenter(results[0].geometry.location);
+            new google.maps.Marker({
+              map: map,
+              position: results[0].geometry.location
+            });
+          } else {
+            alert("Geocode failed: " + status);
+          }
+        });
+      }
+    </script>
+
+    <!-- Step 5: Load Maps JS API with callback -->
+    <script
+      src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCbUzaq2ntu5DqIv7A3XWOUAjHsrxdk0Rc&callback=initMap"
+      async
+      defer>
+    </script>
+  </body>
+</html>
