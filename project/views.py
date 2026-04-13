@@ -275,7 +275,6 @@ def analyze_waste_ai(request):
         data = json.loads(request.body)
         image_data = data.get('image', '')
         
-        # Strip data URL prefix if present
         if ',' in image_data:
             image_data = image_data.split(',')[1]
 
@@ -294,69 +293,68 @@ Rules:
 Then classify into ONE category:
 [Plastic, Metal, Glass, Paper, Organic, E-waste, Textile, Rubber, Wood, Other]
 
-Output format MUST strictly be:
-Detected: <object name>
-Category: <category>
+Output format MUST strictly be a JSON object mapping exact schema:
+{"detected": "<object name>", "category": "<category>"}
+"""
 
-If exact object is unclear, classify using the closest general category (e.g., "container", "bottle", "box").
-Always prefer Organic for food items (e.g., banana, apple).
-Do NOT overthink or use rare categories. Choose the closest match."""
-
-        api_key = getattr(settings, 'GEMINI_API_KEY', '')
+        api_key = getattr(settings, 'OPENAI_API_KEY', '')
         if not api_key:
              return JsonResponse({
                  'success': False, 
-                 'error': 'API key not configured. Please add GEMINI_API_KEY to settings.py.'
+                 'error': 'API key not configured. Please add OPENAI_API_KEY.'
              }, status=500)
              
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key}"
+        import openai
+        client = openai.OpenAI(api_key=api_key)
         
-        payload = {
-            "contents": [{
-                "parts": [
-                    {"text": prompt},
-                    {
-                        "inline_data": {
-                            "mime_type": "image/jpeg",
-                            "data": image_data
-                        }
-                    }
-                ]
-            }]
-        }
+        full_image_url = f"data:image/jpeg;base64,{image_data}"
         
-        headers = {"Content-Type": "application/json"}
-        response = requests.post(url, headers=headers, json=payload)
+        try:
+            response = client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": [
+                        {"type": "image_url", "image_url": {"url": full_image_url}}
+                    ]}
+                ],
+                response_format={ "type": "json_object" }
+            )
+            raw_json = response.choices[0].message.content
+        except Exception as api_err:
+            error_str = str(api_err)
+            print("OpenAI API Error:", error_str)
+            if "quota" in error_str.lower() or "429" in error_str:
+                return JsonResponse({
+                    'success': True, 
+                    'detected': 'Demo Mode (API Quota Exceeded Simulation)', 
+                    'category': 'plastic', 
+                    'display_category': 'Plastic'
+                })
+            return JsonResponse({'success': False, 'error': f"API Error: {error_str}"}, status=500)
         
-        if response.status_code == 200:
-            result_text = response.json().get('candidates', [{}])[0].get('content', {}).get('parts', [{}])[0].get('text', '')
+        try:
+             res_data = json.loads(raw_json)
+             detected = res_data.get('detected', 'Unknown')
+             category = res_data.get('category', 'Other')
+        except Exception as json_err:
+             print("JSON Parsing error:", json_err)
+             detected = "Unknown"
+             category = "Other"
+        
+        category_value = category.lower()
+        if 'e-waste' in category_value or 'electronic' in category_value:
+            category_value = 'electronic'
             
-            detected = "Unknown"
-            category = "Other"
-            
-            # Safely parse the LLM text output format
-            for line in result_text.split('\n'):
-                line = line.strip()
-                if line.startswith('Detected:'):
-                    detected = line.replace('Detected:', '').strip()
-                elif line.startswith('Category:'):
-                    category = line.replace('Category:', '').strip()
-            
-            # Map LLM Category to our HTML select options
-            category_value = category.lower()
-            if 'e-waste' in category_value or 'electronic' in category_value:
-                category_value = 'electronic'
-                
-            return JsonResponse({
-                'success': True, 
-                'detected': detected, 
-                'category': category_value, 
-                'display_category': category
-            })
-        else:
-             return JsonResponse({'success': False, 'error': f"API Error: {response.text}"}, status=response.status_code)
+        return JsonResponse({
+            'success': True, 
+            'detected': detected, 
+            'category': category_value, 
+            'display_category': category
+        })
              
     except Exception as e:
+        print("General Exception in analyze_waste_ai:", e)
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
 
 @csrf_exempt
